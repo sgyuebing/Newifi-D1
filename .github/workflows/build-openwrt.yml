@@ -71,41 +71,6 @@ jobs:
     - name: Update feeds
       run: cd openwrt && ./scripts/feeds update -a
 
-    - name: Apply mmdvm-op patch
-      run: |
-        PATCH_FILE="$GITHUB_WORKSPACE/mmdvm-op.patch"
-        FEED_DIR="openwrt/feeds/mmdvm"
-        if [ ! -f "$PATCH_FILE" ]; then
-          echo "::error::未找到 $PATCH_FILE"; exit 1
-        fi
-        if [ ! -d "$FEED_DIR" ]; then
-          echo "::error::未找到 mmdvm 源目录，请检查 diy-part1.sh 中的 src-git mmdvm"; ls -l openwrt/feeds; exit 1
-        fi
-        sed -i 's/\r$//' "$PATCH_FILE"          # 统一为 LF，避免 CRLF 导致上下文不匹配
-        cd "$FEED_DIR"
-        if git apply --check -p1 "$PATCH_FILE" 2>/dev/null; then
-          git apply --whitespace=nowarn -p1 "$PATCH_FILE"
-          echo "==> git apply 应用成功"
-        else
-          echo "==> git apply 整体校验未通过，改用 patch -p1 逐块应用"
-          set +e
-          patch -p1 --forward --batch < "$PATCH_FILE"
-          PATCH_RC=$?
-          set -e
-          if [ $PATCH_RC -ne 0 ] || ls *.rej */*.rej */*/*.rej 2>/dev/null | grep -q .; then
-            echo "::warning::部分 hunk 未打上（可能上游源码已变更），见下方 .rej 列表"
-            find . -name '*.rej' | sed 's/^/  rej: /'
-            find . -name '*.rej' -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \;
-          fi
-        fi
-        # 校验关键改动确实落盘
-        grep -q 'findCallsignByUID' libmmdvm/src/DMRId.cpp || { echo "::error::libmmdvm/src/DMRId.cpp 未按补丁修改"; exit 1; }
-        grep -q '/etc/getdmrid' mmdvm-host/Makefile || { echo "::error::mmdvm-host/Makefile 未按补丁修改"; exit 1; }
-        test -f mmdvm-host/patches/003-dmrlookup.patch || { echo "::error::mmdvm-host/patches/003-dmrlookup.patch 未生成"; exit 1; }
-        test -f dapnet-gateway/patches/002-conf-type.path || { echo "::error::dapnet-gateway/patches/002-conf-type.path 未生成"; exit 1; }
-        echo "==> mmdvm-op.patch 已应用到 feeds/mmdvm"
-        git status --porcelain | head -40
-
     - name: Install feeds
       run: cd openwrt && ./scripts/feeds install -a
 
